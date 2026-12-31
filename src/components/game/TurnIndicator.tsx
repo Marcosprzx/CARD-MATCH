@@ -1,8 +1,11 @@
 /**
  * TurnIndicator — Muestra de quién es el turno, dirección de juego y temporizador
- * Incluye indicador visual de cuenta regresiva con barra de progreso circular
+ *
+ * El timer se basa en la duración del turno (turnTimeout) y se reinicia
+ * cada vez que cambia turnStartedAt (nuevo turno detectado).
+ * Usa un enfoque relativo para evitar problemas de sincronización de reloj.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { motion } from 'framer-motion';
 
 interface TurnIndicatorProps {
@@ -26,20 +29,35 @@ export function TurnIndicator({
   turnStartedAt,
 }: TurnIndicatorProps) {
   const [secondsLeft, setSecondsLeft] = useState(turnTimeout);
+  // Guardar el momento local en que detectamos el cambio de turno
+  const turnDetectedAtRef = useRef<number>(Date.now());
+  const prevTurnStartedAtRef = useRef<string | null>(null);
 
-  /** Temporizador de cuenta regresiva */
+  /**
+   * Cuando cambia turnStartedAt (nuevo turno), reiniciar el timer
+   * usando el momento local como referencia para evitar clock skew
+   */
   useEffect(() => {
     if (!turnStartedAt) {
       setSecondsLeft(turnTimeout);
       return;
     }
 
+    // Detectar si es un nuevo turno (turnStartedAt cambió)
+    if (turnStartedAt !== prevTurnStartedAtRef.current) {
+      prevTurnStartedAtRef.current = turnStartedAt;
+      turnDetectedAtRef.current = Date.now();
+      setSecondsLeft(turnTimeout);
+    }
+
     const updateTimer = () => {
-      const elapsed = (Date.now() - new Date(turnStartedAt).getTime()) / 1000;
+      // Calcular elapsed desde que DETECTAMOS el nuevo turno localmente
+      const elapsed = (Date.now() - turnDetectedAtRef.current) / 1000;
       const remaining = Math.max(0, turnTimeout - elapsed);
       setSecondsLeft(Math.ceil(remaining));
     };
 
+    // Actualizar inmediatamente y luego cada 500ms
     updateTimer();
     const interval = window.setInterval(updateTimer, 500);
     return () => clearInterval(interval);
