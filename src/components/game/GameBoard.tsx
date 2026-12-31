@@ -16,8 +16,7 @@ import { OpponentHand } from './OpponentHand';
 import { ColorPicker } from '../ui/ColorPicker';
 import { ChatPanel } from './ChatPanel';
 import { Button } from '../ui/Button';
-import { isPlayable } from '../../lib/cardUtils';
-import type { Card, CardColor } from '../../types/game';
+import type { CardColor } from '../../types/game';
 
 export function GameBoard() {
   const {
@@ -32,14 +31,15 @@ export function GameBoard() {
     setScreen,
   } = useGameStore();
 
-  const { game, players, onlinePlayers } = useGameState(roomId!, gameId!);
-  const { hand, playCard, drawCard, sayUno, isLoading } = usePlayerHand(gameId!, playerId!);
+  // Hooks con la API correcta (objetos como parámetros)
+  const { game, players, presence } = useGameState({ roomId, gameId, playerId });
+  const { cards, playCard, drawCard, sayUno, isLoading } = usePlayerHand({ gameId, playerId });
 
   const [isDrawing, setIsDrawing] = useState(false);
-  const [pendingWildCard, setPendingWildCard] = useState<Card | null>(null);
+  const [pendingCardIndex, setPendingCardIndex] = useState<number | null>(null);
 
   const isMyTurn = game?.current_player_id === playerId;
-  const topCard = game?.discard_pile?.[game.discard_pile.length - 1] ?? null;
+  const topCard = game?.discard_top ?? null;
 
   /** Obtener info del jugador actual del turno */
   const currentTurnPlayer = useMemo(() =>
@@ -60,7 +60,6 @@ export function GameBoard() {
     else if (opponents.length === 2) positions.push('left', 'right');
     else if (opponents.length === 3) positions.push('left', 'top', 'right');
     else {
-      // Para más de 3, distribuir arriba
       opponents.forEach((_, i) => {
         if (i === 0) positions.push('left');
         else if (i === opponents.length - 1) positions.push('right');
@@ -83,36 +82,37 @@ export function GameBoard() {
 
   /** Jugar la carta seleccionada */
   const handlePlaySelected = useCallback(async () => {
-    if (selectedCardIndex === null || !hand[selectedCardIndex]) return;
+    if (selectedCardIndex < 0 || !cards[selectedCardIndex]) return;
 
-    const card = hand[selectedCardIndex];
+    const card = cards[selectedCardIndex];
 
     // Si es wild, mostrar el selector de color
     if (card.type === 'wild' || card.type === 'wild_draw_four') {
-      setPendingWildCard(card);
+      setPendingCardIndex(selectedCardIndex);
       setShowColorPicker(true);
       return;
     }
 
-    const result = await playCard(card);
-    if (!result.success) {
-      addToast({ message: result.error ?? 'No se pudo jugar la carta', type: 'error' });
+    // playCard espera (cardIndex, chosenColor?) y retorna { error?: string }
+    const result = await playCard(selectedCardIndex);
+    if (result.error) {
+      addToast({ message: result.error, type: 'error' });
     }
-    setSelectedCardIndex(null);
-  }, [selectedCardIndex, hand, playCard, addToast]);
+    setSelectedCardIndex(-1);
+  }, [selectedCardIndex, cards, playCard, addToast]);
 
   /** Manejar selección de color para wild */
   const handleColorSelect = useCallback(async (color: CardColor) => {
     setShowColorPicker(false);
-    if (!pendingWildCard) return;
+    if (pendingCardIndex === null) return;
 
-    const result = await playCard(pendingWildCard, color);
-    if (!result.success) {
-      addToast({ message: result.error ?? 'No se pudo jugar la carta', type: 'error' });
+    const result = await playCard(pendingCardIndex, color);
+    if (result.error) {
+      addToast({ message: result.error, type: 'error' });
     }
-    setPendingWildCard(null);
-    setSelectedCardIndex(null);
-  }, [pendingWildCard, playCard, addToast]);
+    setPendingCardIndex(null);
+    setSelectedCardIndex(-1);
+  }, [pendingCardIndex, playCard, addToast]);
 
   /** Robar carta */
   const handleDraw = useCallback(async () => {
@@ -120,8 +120,8 @@ export function GameBoard() {
     setIsDrawing(true);
 
     const result = await drawCard();
-    if (!result.success) {
-      addToast({ message: result.error ?? 'No se pudo robar', type: 'error' });
+    if (result.error) {
+      addToast({ message: result.error, type: 'error' });
     }
     setIsDrawing(false);
   }, [isMyTurn, isDrawing, drawCard, addToast]);
@@ -129,8 +129,8 @@ export function GameBoard() {
   /** Gritar UNO */
   const handleSayUno = useCallback(async () => {
     const result = await sayUno();
-    if (!result.success) {
-      addToast({ message: result.error ?? 'Error al gritar UNO', type: 'error' });
+    if (result.error) {
+      addToast({ message: result.error, type: 'error' });
     } else {
       addToast({ message: '¡UNO!', type: 'success' });
     }
@@ -158,7 +158,7 @@ export function GameBoard() {
           ¡Partida terminada!
         </motion.h1>
         <p className="text-gray-400">
-          Ganador: {players.find((p) => p.player_id === game.winner_id)?.profile?.username ?? 'Desconocido'}
+          Ganador: {players.find((p) => p.player_id === game.winner_id)?.username ?? 'Desconocido'}
         </p>
         <Button onClick={() => setScreen('home')}>Volver al inicio</Button>
       </div>
@@ -173,10 +173,10 @@ export function GameBoard() {
           {opponents.map((opp, i) => (
             <OpponentHand
               key={opp.player_id}
-              playerName={opp.profile?.username ?? 'Jugador'}
+              playerName={opp.username ?? 'Jugador'}
               cardCount={opp.card_count ?? 0}
               isCurrentTurn={game.current_player_id === opp.player_id}
-              isOnline={onlinePlayers.has(opp.player_id)}
+              isOnline={!!presence[opp.player_id]}
               saidUno={opp.said_uno}
               position={opponentPositions[i] ?? 'top'}
             />
@@ -188,17 +188,17 @@ export function GameBoard() {
       <div className="flex-1 flex flex-col items-center justify-center gap-6">
         {/* Indicador de turno */}
         <TurnIndicator
-          currentPlayerName={currentTurnPlayer?.profile?.username ?? 'Jugador'}
+          currentPlayerName={currentTurnPlayer?.username ?? 'Jugador'}
           isMyTurn={isMyTurn}
           direction={game.direction}
-          turnTimeout={game.turn_timeout_seconds ?? 30}
+          turnTimeout={30}
           turnStartedAt={game.turn_started_at}
         />
 
         {/* Pilas de robar y descarte */}
         <div className="flex items-center gap-12">
           <DrawPile
-            cardsRemaining={game.draw_pile_count ?? 0}
+            cardsRemaining={game.draw_pile?.length ?? 0}
             canDraw={isMyTurn && !isLoading}
             onDraw={handleDraw}
             isDrawing={isDrawing}
@@ -212,7 +212,7 @@ export function GameBoard() {
 
         {/* Botón UNO (visible cuando el jugador tiene 2 cartas) */}
         <AnimatePresence>
-          {hand.length === 2 && isMyTurn && (
+          {cards.length === 2 && isMyTurn && (
             <motion.div
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -232,13 +232,12 @@ export function GameBoard() {
       {/* Mano del jugador abajo */}
       <div className="flex-shrink-0 pb-6 px-4">
         <CardFan
-          cards={hand}
-          topCard={topCard}
-          currentColor={game.current_color}
-          selectedIndex={selectedCardIndex}
-          onCardSelect={handleCardSelect}
-          onCardPlay={handlePlaySelected}
-          disabled={!isMyTurn || isLoading}
+          cards={cards}
+          topCard={topCard ?? { color: 'red', type: 'number', value: 0 }}
+          currentColor={game.current_color ?? 'red'}
+          isMyTurn={isMyTurn && !isLoading}
+          selectedIndex={selectedCardIndex ?? -1}
+          onCardClick={handleCardSelect}
         />
       </div>
 
@@ -251,7 +250,7 @@ export function GameBoard() {
         onSelect={handleColorSelect}
         onClose={() => {
           setShowColorPicker(false);
-          setPendingWildCard(null);
+          setPendingCardIndex(null);
         }}
       />
     </div>
