@@ -22,12 +22,12 @@ export function DrawPile({ cardsRemaining, canDraw, onDraw, isDrawing }: DrawPil
       {/* Cartas apiladas debajo (efecto de profundidad) */}
       {cardsRemaining > 2 && (
         <div className="absolute top-[4px] left-[4px] opacity-40">
-          <CardBack size="md" />
+          <CardBack width={80} />
         </div>
       )}
       {cardsRemaining > 1 && (
         <div className="absolute top-[2px] left-[2px] opacity-60">
-          <CardBack size="md" />
+          <CardBack width={80} />
         </div>
       )}
 
@@ -39,7 +39,7 @@ export function DrawPile({ cardsRemaining, canDraw, onDraw, isDrawing }: DrawPil
         whileHover={canDraw ? { scale: 1.05, y: -4 } : {}}
         whileTap={canDraw ? { scale: 0.95 } : {}}
       >
-        <CardBack size="md" />
+        <CardBack width={80} />
 
         {/* Indicador de carga */}
         {isDrawing && (
