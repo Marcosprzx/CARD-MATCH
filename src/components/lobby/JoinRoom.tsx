@@ -31,7 +31,9 @@ export function JoinRoom() {
       return;
     }
 
-    setRoomId(data as string);
+    // data es JSONB con { room_id, seat, team, players_count, max_players }
+    const result = data as { room_id: string };
+    setRoomId(result.room_id);
     setScreen('waiting');
     setIsLoading(false);
   };
