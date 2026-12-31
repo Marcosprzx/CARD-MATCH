@@ -6,6 +6,7 @@
  * 2. Broadcast de eventos efímeros (animaciones, UNO shout)
  * 3. Presence tracking (quién está conectado)
  * 4. Re-sincronización al reconectar
+ * 5. Polling fallback cada 3s para garantizar consistencia
  *
  * NOTA: Las manos del jugador se manejan en usePlayerHand (separado por seguridad)
  */
@@ -49,7 +50,7 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
   const [isConnected, setIsConnected] = useState(false);
 
   /**
-   * Fetch completo del estado (usado al inicio y al reconectar)
+   * Fetch completo del estado (usado al inicio, al reconectar y como fallback)
    */
   const resync = useCallback(async () => {
     if (!gameId || !roomId) return;
@@ -61,7 +62,18 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
       .eq('id', gameId)
       .single();
 
-    if (gameData) setGame(gameData as Game);
+    if (gameData) {
+      setGame((prev) => {
+        // Solo actualizar si realmente cambió (comparar turn_number para evitar re-renders innecesarios)
+        if (!prev || prev.turn_number !== gameData.turn_number ||
+            prev.current_player_id !== gameData.current_player_id ||
+            prev.status !== gameData.status ||
+            prev.current_color !== gameData.current_color) {
+          return gameData as Game;
+        }
+        return prev;
+      });
+    }
 
     // Obtener estado público de todos los jugadores
     const { data: playerData } = await supabase
@@ -123,7 +135,6 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
         filter: `room_id=eq.${roomId}`,
       },
       () => {
-        // Re-fetch jugadores al haber cambios
         resync();
       }
     );
@@ -148,7 +159,6 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
       if (status === 'SUBSCRIBED') {
         setIsConnected(true);
         await channel.track({ player_id: playerId, online_at: new Date().toISOString() });
-        // Sincronizar estado completo al conectar
         resync();
       } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
         setIsConnected(false);
@@ -157,12 +167,25 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
 
     channelRef.current = channel;
 
-    // Cleanup: desuscribirse al desmontar
     return () => {
       channel.unsubscribe();
       channelRef.current = null;
     };
   }, [roomId, gameId, playerId, resync]);
+
+  /**
+   * Polling fallback — cada 3 segundos re-sincroniza el estado
+   * Esto garantiza que si un evento CDC se pierde, el estado se recupera
+   */
+  useEffect(() => {
+    if (!gameId || !roomId) return;
+
+    const pollInterval = window.setInterval(() => {
+      resync();
+    }, 3000);
+
+    return () => clearInterval(pollInterval);
+  }, [gameId, roomId, resync]);
 
   /**
    * Enviar evento broadcast a todos en la sala
