@@ -79,7 +79,7 @@ export function OpponentHand({
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.03 }}
             >
-              <CardBack size="sm" />
+              <CardBack width={40} />
             </motion.div>
           );
         })}
