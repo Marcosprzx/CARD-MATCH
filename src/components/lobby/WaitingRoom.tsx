@@ -73,9 +73,20 @@ export function WaitingRoom() {
           enterGame();
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        console.log('[WaitingRoom] Realtime status:', status);
+      });
 
     return () => { channel.unsubscribe(); };
+  }, [roomId, fetchRoom]);
+
+  /** Polling de respaldo — cada 3s para garantizar sincronización */
+  useEffect(() => {
+    if (!roomId) return;
+    const interval = window.setInterval(() => {
+      fetchRoom();
+    }, 3000);
+    return () => window.clearInterval(interval);
   }, [roomId, fetchRoom]);
 
   /** Buscar el game activo y cambiar a la pantalla de juego */
