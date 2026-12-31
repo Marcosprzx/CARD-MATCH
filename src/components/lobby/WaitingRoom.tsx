@@ -83,11 +83,33 @@ export function WaitingRoom() {
   /** Polling de respaldo — cada 3s para garantizar sincronización */
   useEffect(() => {
     if (!roomId) return;
-    const interval = window.setInterval(() => {
-      fetchRoom();
+    const interval = window.setInterval(async () => {
+      const { data } = await supabase
+        .from('rooms')
+        .select('*')
+        .eq('id', roomId)
+        .single();
+
+      if (data) {
+        setRoom(data as Room);
+        // Si la sala pasó a "playing", entrar al juego
+        if ((data as Room).status === 'playing') {
+          window.clearInterval(interval);
+          enterGame();
+        }
+      }
+
+      // También actualizar lista de jugadores
+      const { data: playersData } = await supabase
+        .from('room_players')
+        .select('*, profile:profiles(*)')
+        .eq('room_id', roomId)
+        .order('joined_at');
+
+      if (playersData) setPlayers(playersData as WaitingPlayer[]);
     }, 3000);
     return () => window.clearInterval(interval);
-  }, [roomId, fetchRoom]);
+  }, [roomId]);
 
   /** Buscar el game activo y cambiar a la pantalla de juego */
   const enterGame = async () => {
@@ -110,15 +132,34 @@ export function WaitingRoom() {
     if (!roomId) return;
     setIsStarting(true);
 
-    const { error } = await supabase.rpc('start_game', {
+    const { data, error } = await supabase.rpc('start_game', {
       p_room_id: roomId,
     });
 
     if (error) {
+      console.error('[WaitingRoom] start_game error:', error);
       addToast({ message: error.message, type: 'error' });
       setIsStarting(false);
+      return;
     }
-    // Si fue exitoso, el CDC de rooms disparará enterGame()
+
+    console.log('[WaitingRoom] start_game success:', data);
+
+    // Navegar directamente al juego sin depender de Realtime
+    if (data && typeof data === 'object' && 'game_id' in data) {
+      setGameId((data as { game_id: string }).game_id);
+      setScreen('game');
+    } else {
+      // Fallback: buscar el game creado
+      await enterGame();
+      if (!room || room.status !== 'playing') {
+        // Si enterGame no navegó, intentar de nuevo tras un breve delay
+        setTimeout(async () => {
+          await enterGame();
+          setIsStarting(false);
+        }, 1000);
+      }
+    }
   };
 
   /** Copiar código al portapapeles */
