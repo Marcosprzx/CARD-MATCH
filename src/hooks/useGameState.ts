@@ -6,7 +6,7 @@
  * 2. Broadcast de eventos efímeros (animaciones, UNO shout)
  * 3. Presence tracking (quién está conectado)
  * 4. Re-sincronización al reconectar
- * 5. Polling fallback cada 3s para garantizar consistencia
+ * 5. Polling fallback cada 10s para garantizar consistencia (sin causar flickering)
  *
  * NOTA: Las manos del jugador se manejan en usePlayerHand (separado por seguridad)
  */
@@ -81,7 +81,19 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
       .select('*')
       .eq('game_id', gameId);
 
-    if (playerData) setPlayers(playerData as PublicPlayerState[]);
+    if (playerData) {
+      setPlayers((prev) => {
+        // Solo actualizar si realmente cambió algún dato
+        if (prev.length !== playerData.length) return playerData as PublicPlayerState[];
+        const changed = playerData.some((p: PublicPlayerState, i: number) =>
+          prev[i]?.player_id !== p.player_id ||
+          prev[i]?.card_count !== p.card_count ||
+          prev[i]?.said_uno !== p.said_uno ||
+          prev[i]?.is_connected !== p.is_connected
+        );
+        return changed ? (playerData as PublicPlayerState[]) : prev;
+      });
+    }
   }, [gameId, roomId]);
 
   /**
@@ -174,7 +186,7 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
   }, [roomId, gameId, playerId, resync]);
 
   /**
-   * Polling fallback — cada 3 segundos re-sincroniza el estado
+   * Polling fallback — cada 10 segundos re-sincroniza el estado
    * Esto garantiza que si un evento CDC se pierde, el estado se recupera
    */
   useEffect(() => {
@@ -182,7 +194,7 @@ export function useGameState({ roomId, gameId, playerId }: UseGameStateOptions):
 
     const pollInterval = window.setInterval(() => {
       resync();
-    }, 3000);
+    }, 10000);
 
     return () => clearInterval(pollInterval);
   }, [gameId, roomId, resync]);
