@@ -3,7 +3,7 @@
  * Orquesta la disposición de: oponentes arriba, pilas centrales,
  * mano del jugador abajo, indicador de turno y chat
  */
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useGameState } from '../../hooks/useGameState';
 import { usePlayerHand } from '../../hooks/usePlayerHand';
@@ -33,12 +33,21 @@ export function GameBoard() {
 
   // Hooks con la API correcta (objetos como parámetros)
   const { game, players, presence } = useGameState({ roomId, gameId, playerId });
-  const { cards, playCard, drawCard, sayUno, isLoading } = usePlayerHand({ gameId, playerId });
+  const { cards, playCard, drawCard, sayUno, isLoading, refreshHand } = usePlayerHand({ gameId, playerId });
 
   const [isDrawing, setIsDrawing] = useState(false);
   const [pendingCardIndex, setPendingCardIndex] = useState<number | null>(null);
 
   const isMyTurn = game?.current_player_id === playerId;
+
+  // Refrescar la mano cuando cambia el turno (turn_number cambia)
+  const prevTurnRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (game?.turn_number != null && game.turn_number !== prevTurnRef.current) {
+      prevTurnRef.current = game.turn_number;
+      refreshHand();
+    }
+  }, [game?.turn_number, refreshHand]);
   const topCard = game?.discard_top ?? null;
 
   /** Obtener info del jugador actual del turno */
