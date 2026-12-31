@@ -46,7 +46,7 @@ export function DiscardPile({ topCard, activeColor }: DiscardPileProps) {
           animate={{ scale: 1, rotate: 0, opacity: 1, y: 0 }}
           transition={{ type: 'spring', stiffness: 300, damping: 20 }}
         >
-          <CardComponent card={displayCard} size="md" />
+          <CardComponent card={displayCard} width={80} />
         </motion.div>
       </AnimatePresence>
     </div>
