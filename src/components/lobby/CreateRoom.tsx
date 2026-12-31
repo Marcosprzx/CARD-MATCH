@@ -27,7 +27,6 @@ export function CreateRoom() {
 
     const { data, error } = await supabase.rpc('create_room', {
       p_game_mode: gameMode,
-      p_max_players: config.max,
       p_turn_timeout: timeout,
     });
 
@@ -37,8 +36,9 @@ export function CreateRoom() {
       return;
     }
 
-    // data contiene el room_id devuelto por la función
-    setRoomId(data as string);
+    // data es JSONB con { room_id, code, game_mode, max_players }
+    const result = data as { room_id: string; code: string; game_mode: string; max_players: number };
+    setRoomId(result.room_id);
     setScreen('waiting');
     setIsLoading(false);
   };
